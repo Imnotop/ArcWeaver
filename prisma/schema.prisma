@@ -1,0 +1,317 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ========== 角色卡 ==========
+model Character {
+  id           String   @id @default(cuid())
+  name         String
+  avatar       String?  // base64 or URL
+  description  String?  @default("")
+  personality  String?  @default("")
+  backstory    String?  @default("")
+  systemPrompt String?  @default("")
+  voiceId      String?  @default("")
+  tags         String?  @default("[]") // JSON array
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  worldCharacters WorldCharacter[]
+  messages        Message[]
+  locationChars   LocationCharacter[]
+  chatSessions    ChatSession[]
+  characterArcs   CharacterArc[]
+  memories        CharacterMemory[]
+  plans           CharacterPlan[]
+  relationshipsFrom Relationship[] @relation("FromCharacter")
+  relationshipsTo   Relationship[] @relation("ToCharacter")
+  groupChatMemberships GroupChatMember[]
+
+  @@map("characters")
+}
+
+// ========== 世界书 ==========
+model WorldBook {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @default("")
+  createdAt   DateTime @default(now())
+
+  // Relations
+  entries              WorldEntry[]
+  worldCharacters      WorldCharacter[]
+  locations            Location[]
+  communicationMethods CommunicationMethod[]
+  stories              Story[]
+  chatSessions         ChatSession[]
+
+  @@map("world_books")
+}
+
+model WorldEntry {
+  id       String   @id @default(cuid())
+  worldId  String
+  key      String?  @default("") // trigger keyword
+  content  String
+  type     String   @default("rule") // character | location | item | rule | event
+  priority Int      @default(0)
+  enabled  Boolean  @default(true)
+
+  // Relations
+  world WorldBook @relation(fields: [worldId], references: [id], onDelete: Cascade)
+
+  @@map("world_entries")
+}
+
+model WorldCharacter {
+  worldId     String
+  characterId String
+  roleInWorld String? @default("")
+
+  // Relations
+  world     WorldBook @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@id([worldId, characterId])
+  @@map("world_characters")
+}
+
+// ========== 聊天会话 ==========
+model ChatSession {
+  id               String   @id @default(cuid())
+  title            String?  @default("新对话")
+  characterId      String?
+  worldId          String?
+  locationId       String?
+  llmConfigId      String?  @default("")
+  promptTemplateId String?  @default("")
+  currentBranch    String?  @default("")
+  messageCount     Int      @default(0)
+  totalTokens      Int      @default(0)
+  autonomyLevel    String   @default("medium") // high | medium | low | off
+  tags             String?  @default("[]") // JSON array
+  notes            String?  @default("")
+  isGroupChat      Boolean  @default(false)
+  groupChatLocationId String? @default("")
+  communicationMethodId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  character Character? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  world     WorldBook? @relation(fields: [worldId], references: [id], onDelete: SetNull)
+  communicationMethod CommunicationMethod? @relation(fields: [communicationMethodId], references: [id], onDelete: SetNull)
+  messages  Message[]
+  groupMembers GroupChatMember[]
+
+  @@map("chat_sessions")
+}
+
+// ========== 消息 ==========
+model Message {
+  id          String   @id @default(cuid())
+  sessionId   String
+  role        String   // user | assistant | system | narrator
+  characterId String?
+  content     String
+  type        String   @default("dialogue") // dialogue | action | thought | movement | event | narrator
+  ttsAudioUrl String?  @default("")
+  parentId    String?  @default("") // branch parent
+  createdAt   DateTime @default(now())
+
+  // Relations
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  character Character?  @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  @@map("messages")
+}
+
+// ========== 位置 ==========
+model Location {
+  id          String   @id @default(cuid())
+  worldId     String
+  name        String
+  description String?  @default("")
+  createdAt   DateTime @default(now())
+
+  // Relations
+  world         WorldBook          @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  locationChars LocationCharacter[]
+
+  @@map("locations")
+}
+
+model LocationCharacter {
+  locationId  String
+  characterId String
+  enteredAt   DateTime @default(now())
+
+  // Relations
+  location  Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@id([locationId, characterId])
+  @@map("location_characters")
+}
+
+// ========== 通信方式 ==========
+model CommunicationMethod {
+  id          String   @id @default(cuid())
+  worldId     String
+  name        String
+  description String?  @default("")
+  createdAt   DateTime @default(now())
+
+  // Relations
+  world        WorldBook      @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  chatSessions ChatSession[]
+
+  @@map("communication_methods")
+}
+
+// ========== 剧情 ==========
+model Story {
+  id            String   @id @default(cuid())
+  worldId       String
+  title         String
+  synopsis      String?  @default("")
+  mainPlot      String?  @default("")
+  sidePlots     String?  @default("[]") // JSON array
+  characterArcs String?  @default("[]") // JSON array (stored separately too)
+  events        String?  @default("[]") // JSON array
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  world        WorldBook      @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  arcRecords   CharacterArc[]
+
+  @@map("stories")
+}
+
+model CharacterArc {
+  id             String   @id @default(cuid())
+  storyId        String
+  characterId    String
+  arcDescription String?  @default("")
+  currentStage   String?  @default("")
+  development    String?  @default("[]") // JSON array
+
+  // Relations
+  story     Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, characterId])
+  @@map("character_arcs")
+}
+
+// ========== LLM 配置 ==========
+model LLMConfig {
+  id        String   @id @default(cuid())
+  name      String
+  provider  String   // openai | claude | gemini | mimo | deepseek | qwen | kobold | novelai | openrouter | local
+  modelId   String
+  apiKey    String?  @default("")
+  baseUrl   String?  @default("")
+  parameters String? @default("{}") // JSON object
+  isDefault  Boolean @default(false)
+
+  @@map("llm_configs")
+}
+
+// ========== 提示词模板 ==========
+model PromptTemplate {
+  id             String   @id @default(cuid())
+  name           String
+  description    String?  @default("")
+  systemTemplate String?  @default("")
+  userTemplate   String?  @default("")
+  jailbreakRules String?  @default("[]") // JSON array
+  variables      String?  @default("{}") // JSON object
+
+  @@map("prompt_templates")
+}
+
+// ========== 角色记忆 ==========
+model CharacterMemory {
+  id          String   @id @default(cuid())
+  characterId String
+  type        String   @default("experience") // experience | location | event | encounter | discovery
+  content     String
+  location    String?  @default("") // where this memory happened
+  importance  Int      @default(5) // 1-10 importance level
+  relatedCharIds String? @default("[]") // JSON array of character IDs involved
+  context     String?  @default("") // additional context/tags
+  createdAt   DateTime @default(now())
+
+  // Relations
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@map("character_memories")
+}
+
+// ========== 角色计划 ==========
+model CharacterPlan {
+  id          String   @id @default(cuid())
+  characterId String
+  title       String
+  description String?  @default("")
+  status      String   @default("active") // active | completed | abandoned | paused
+  priority    Int      @default(5) // 1-10
+  deadline    String?  @default("") // optional deadline description
+  relatedCharIds String? @default("[]") // JSON array of character IDs involved
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@map("character_plans")
+}
+
+// ========== 角色关系 ==========
+model Relationship {
+  id              String   @id @default(cuid())
+  fromCharacterId String
+  toCharacterId   String
+  type            String   @default("acquaintance") // friend | enemy | rival | ally | lover | family | mentor | student | acquaintance | colleague
+  label           String?  @default("") // custom label like "生死之交", "亦敌亦友"
+  strength        Int      @default(50) // 0-100 relationship strength
+  sentiment       Int      @default(50) // 0-100 positive sentiment (50 = neutral)
+  trust           Int      @default(50) // 0-100 trust level
+  history         String?  @default("[]") // JSON array of relationship events
+  notes           String?  @default("") // free text notes
+  worldId         String?  @default("") // which world this relationship belongs to
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  fromCharacter Character @relation("FromCharacter", fields: [fromCharacterId], references: [id], onDelete: Cascade)
+  toCharacter   Character @relation("ToCharacter", fields: [toCharacterId], references: [id], onDelete: Cascade)
+
+  @@unique([fromCharacterId, toCharacterId, worldId])
+  @@map("relationships")
+}
+
+// ========== 群聊成员 ==========
+model GroupChatMember {
+  id          String   @id @default(cuid())
+  sessionId   String
+  characterId String
+  joinedAt    DateTime @default(now())
+
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  character Character   @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, characterId])
+  @@map("group_chat_members")
+}
